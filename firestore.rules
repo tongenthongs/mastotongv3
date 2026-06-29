@@ -1,0 +1,105 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    
+    function isAdmin(uid) {
+      return exists(/databases/$(database)/documents/admins/$(uid));
+    }
+    
+    function isValidPricelistItem(data) {
+      return data.keys().hasAll(['id', 'name', 'price', 'category', 'subcategory'])
+        && data.keys().size() <= 8
+        && data.id is string && data.id.size() <= 64
+        && data.name is string && data.name.size() <= 128
+        && data.price is number && data.price >= 0
+        && data.category is string && data.category.size() <= 32
+        && data.subcategory is string && data.subcategory.size() <= 64
+        && (!('popular' in data) || data.popular is bool)
+        && (!('notAvailable' in data) || data.notAvailable is bool);
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'desc', 'badge', 'category'])
+        && data.keys().size() <= 8
+        && data.id is string && data.id.size() <= 64
+        && data.name is string && data.name.size() <= 128
+        && data.desc is string && data.desc.size() <= 512
+        && data.badge is string && data.badge.size() <= 64
+        && data.category is string && data.category.size() <= 32
+        && (!('comingSoon' in data) || data.comingSoon is bool)
+        && (!('icon' in data) || data.icon is string && data.icon.size() <= 32);
+    }
+
+    function isValidServiceType(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.keys().size() == 2
+        && data.id is string && data.id.size() <= 64
+        && data.name is string && data.name.size() <= 128;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['announcement', 'popupTitle', 'popupMessage', 'isPopupEnabled'])
+        && data.keys().size() == 4
+        && data.announcement is string && data.announcement.size() <= 1024
+        && data.popupTitle is string && data.popupTitle.size() <= 256
+        && data.popupMessage is string && data.popupMessage.size() <= 2048
+        && data.isPopupEnabled is bool;
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['passcode'])
+        && data.keys().size() == 1
+        && data.passcode == 'kenari88';
+    }
+
+    // Admins Collection
+    match /admins/{adminId} {
+      allow read: if request.auth != null && request.auth.uid == adminId;
+      allow create, update: if request.auth != null 
+        && request.auth.uid == adminId 
+        && isValidId(adminId) 
+        && isValidAdmin(request.resource.data);
+      allow delete: if request.auth != null && request.auth.uid == adminId;
+    }
+
+    // Pricelist Items Collection
+    match /items/{itemId} {
+      allow read: if true;
+      allow write: if request.auth != null 
+        && isAdmin(request.auth.uid) 
+        && isValidId(itemId) 
+        && (request.method == 'delete' || isValidPricelistItem(request.resource.data));
+    }
+
+    // Subcategories Collection
+    match /subcategories/{subcategoryId} {
+      allow read: if true;
+      allow write: if request.auth != null 
+        && isAdmin(request.auth.uid) 
+        && isValidId(subcategoryId) 
+        && (request.method == 'delete' || isValidCategory(request.resource.data));
+    }
+
+    // Service Types Collection
+    match /service_types/{serviceTypeId} {
+      allow read: if true;
+      allow write: if request.auth != null 
+        && isAdmin(request.auth.uid) 
+        && isValidId(serviceTypeId) 
+        && (request.method == 'delete' || isValidServiceType(request.resource.data));
+    }
+
+    // Settings Collection
+    match /settings/{settingsId} {
+      allow read: if true;
+      allow write: if request.auth != null 
+        && isAdmin(request.auth.uid) 
+        && isValidId(settingsId) 
+        && (request.method == 'delete' || isValidSettings(request.resource.data));
+    }
+  }
+}
